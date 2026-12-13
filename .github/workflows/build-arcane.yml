@@ -124,6 +124,16 @@ jobs:
             }
           }
           JSON
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("src/main/resources/assets/arcanelegacy")
+          names = ["apprentice_wand", "spell_tome_diffindo", "spell_tome_confringo", "spell_tome_bombarda", "spell_tome_crucio", "spell_tome_imperio", "spell_tome_avada_kedavra"]
+          for name in names:
+              (root / "items" / f"{name}.json").write_text(json.dumps({"model":{"type":"minecraft:model","model":f"arcanelegacy:item/{name}"}}, indent=2) + "\n")
+              model = {"parent":"minecraft:item/generated","textures":{"layer0":f"arcanelegacy:item/{name}"}}
+              (root / "models" / "item" / f"{name}.json").write_text(json.dumps(model, indent=2) + "\n")
+          PY
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
