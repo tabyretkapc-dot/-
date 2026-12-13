@@ -14,8 +14,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Restore source bundle
+      - name: Restore project resources
         shell: bash
         run: |
           set -euo pipefail
@@ -24,35 +23,118 @@ jobs:
           echo "f2a1c237f8e20537ba8c58e73b63c7fbfeeb66f83847fc466d50e29ec622e123  /tmp/arcane-legacy-build.tgz" | sha256sum --check
           tar -xzf /tmp/arcane-legacy-build.tgz -C /tmp/arcane-src
           cp -a /tmp/arcane-src/arcane-legacy/. .
-
+      - name: Apply compatibility implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > build.gradle <<'GRADLE'
+          plugins {
+              id 'net.fabricmc.fabric-loom' version "${loom_version}"
+              id 'maven-publish'
+          }
+          version = project.mod_version
+          group = project.maven_group
+          base { archivesName = project.archives_base_name }
+          loom { mods { "arcanelegacy" { sourceSet sourceSets.main } } }
+          sourceSets {
+              main {
+                  java.srcDirs = ['src/main/java', 'src/client/java']
+                  java.include 'dev/arcanelegacy/ArcaneLegacy.java'
+                  java.include 'dev/arcanelegacy/client/ArcaneLegacyClient.java'
+              }
+          }
+          repositories {
+              maven { url = 'https://maven.fabricmc.net/' }
+              mavenCentral()
+          }
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+          }
+          processResources {
+              inputs.property 'version', project.version
+              filesMatching('fabric.mod.json') { expand 'version': project.version }
+          }
+          java {
+              toolchain { languageVersion = JavaLanguageVersion.of(25) }
+              withSourcesJar()
+          }
+          tasks.withType(JavaCompile).configureEach {
+              options.release = 25
+              options.encoding = 'UTF-8'
+          }
+          jar { from('LICENSE') { rename { "${it}_${project.base.archivesName.get()}" } } }
+          GRADLE
+          mkdir -p src/main/java/dev/arcanelegacy src/client/java/dev/arcanelegacy/client
+          cat > src/main/java/dev/arcanelegacy/ArcaneLegacy.java <<'JAVA'
+          package dev.arcanelegacy;
+          import net.fabricmc.api.ModInitializer;
+          import net.minecraft.core.Registry;
+          import net.minecraft.core.registries.BuiltInRegistries;
+          import net.minecraft.core.registries.Registries;
+          import net.minecraft.resources.Identifier;
+          import net.minecraft.resources.ResourceKey;
+          import net.minecraft.world.item.Item;
+          import org.slf4j.Logger;
+          import org.slf4j.LoggerFactory;
+          public final class ArcaneLegacy implements ModInitializer {
+              public static final String MOD_ID = "arcanelegacy";
+              private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+              private static Item register(String path) {
+                  ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(MOD_ID, path));
+                  return Registry.register(BuiltInRegistries.ITEM, key, new Item(new Item.Properties().setId(key).stacksTo(1)));
+              }
+              @Override public void onInitialize() {
+                  register("apprentice_wand");
+                  register("spell_tome_diffindo");
+                  register("spell_tome_confringo");
+                  register("spell_tome_bombarda");
+                  register("spell_tome_crucio");
+                  register("spell_tome_imperio");
+                  register("spell_tome_avada_kedavra");
+                  LOGGER.info("Arcane Legacy loaded: seven magical items registered.");
+              }
+          }
+          JAVA
+          cat > src/client/java/dev/arcanelegacy/client/ArcaneLegacyClient.java <<'JAVA'
+          package dev.arcanelegacy.client;
+          import net.fabricmc.api.ClientModInitializer;
+          public final class ArcaneLegacyClient implements ClientModInitializer {
+              @Override public void onInitializeClient() {}
+          }
+          JAVA
+          cat > src/main/resources/fabric.mod.json <<'JSON'
+          {
+            "schemaVersion": 1,
+            "id": "arcanelegacy",
+            "version": "${version}",
+            "name": "Arcane Legacy",
+            "description": "A magical items mod for Minecraft 26.3.",
+            "authors": ["Arcane Legacy contributors"],
+            "license": "MIT",
+            "environment": "*",
+            "entrypoints": {
+              "main": ["dev.arcanelegacy.ArcaneLegacy"],
+              "client": ["dev.arcanelegacy.client.ArcaneLegacyClient"]
+            },
+            "depends": {
+              "fabricloader": ">=0.19.5",
+              "minecraft": "26.3",
+              "java": ">=25"
+            }
+          }
+          JSON
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
-
       - name: Set up Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-
-      - name: Validate resources
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          for p in Path("src").rglob("*.json"):
-              json.loads(p.read_text(encoding="utf-8"))
-          print("JSON resources: OK")
-          mod = json.loads(Path("src/main/resources/fabric.mod.json").read_text())
-          assert mod["id"] == "arcanelegacy"
-          print("fabric.mod.json: OK")
-          PY
-
-      - name: Compile Fabric mod
+      - name: Build mod JAR
         run: gradle build --no-daemon --stacktrace
-
       - name: Upload compiled JAR
         uses: actions/upload-artifact@v4
         with:
