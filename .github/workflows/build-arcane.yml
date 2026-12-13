@@ -20,8 +20,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/arcane-src
-          cat bundle/part-*.b64 | tr -d '\n\r ' | base64 --decode > /tmp/arcane-legacy-build.tgz
-          echo "2b5610c86572b735be0c758db79495f5f5efb071bacba05bb8766d08e8126ade  /tmp/arcane-legacy-build.tgz" | sha256sum --check
+          cat bundle-v2/part-*.b64 | tr -d '\n\r ' | base64 --decode > /tmp/arcane-legacy-build.tgz
+          echo "f2a1c237f8e20537ba8c58e73b63c7fbfeeb66f83847fc466d50e29ec622e123  /tmp/arcane-legacy-build.tgz" | sha256sum --check
           tar -xzf /tmp/arcane-legacy-build.tgz -C /tmp/arcane-src
           cp -a /tmp/arcane-src/arcane-legacy/. .
 
