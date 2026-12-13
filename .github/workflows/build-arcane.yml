@@ -1,0 +1,62 @@
+name: Build Arcane Legacy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore source bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/arcane-src
+          cat bundle/part-*.b64 | tr -d '\n\r ' | base64 --decode > /tmp/arcane-legacy-build.tgz
+          echo "2b5610c86572b735be0c758db79495f5f5efb071bacba05bb8766d08e8126ade  /tmp/arcane-legacy-build.tgz" | sha256sum --check
+          tar -xzf /tmp/arcane-legacy-build.tgz -C /tmp/arcane-src
+          cp -a /tmp/arcane-src/arcane-legacy/. .
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle 9.6.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Validate resources
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for p in Path("src").rglob("*.json"):
+              json.loads(p.read_text(encoding="utf-8"))
+          print("JSON resources: OK")
+          mod = json.loads(Path("src/main/resources/fabric.mod.json").read_text())
+          assert mod["id"] == "arcanelegacy"
+          print("fabric.mod.json: OK")
+          PY
+
+      - name: Compile Fabric mod
+        run: gradle build --no-daemon --stacktrace
+
+      - name: Upload compiled JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcane-legacy-0.1.0
+          path: build/libs/arcane-legacy-0.1.0.jar
+          if-no-files-found: error
+          retention-days: 30
